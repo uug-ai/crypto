@@ -1,0 +1,9 @@
+# Test and coverage output
+*.test
+*.out
+coverage.html
+
+# Editors
+.idea/
+.vscode/
+.DS_Store
