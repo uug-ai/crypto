@@ -191,6 +191,14 @@ func TestSealRejectsKeysWithoutID(t *testing.T) {
 	}
 }
 
+func TestSealRequiresWriteSuite(t *testing.T) {
+	f := newFixture(t)
+	_, err := Seal(SealOptions{Context: context, To: f.agentPub}, plaintext)
+	if !errors.Is(err, seal.ErrUnsupportedSuite) {
+		t.Fatalf("no write suite = %v, want seal.ErrUnsupportedSuite", err)
+	}
+}
+
 // Without signature checks, the context and header still bind the ciphertext.
 func TestUnsigned(t *testing.T) {
 	f := newFixture(t)

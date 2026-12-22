@@ -2,7 +2,7 @@
 
 [![Go Version](https://img.shields.io/badge/Go-1.26-blue.svg)](https://go.dev/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![GoDoc](https://godoc.org/github.com/uug-ai/crypto?status.svg)](https://godoc.org/github.com/uug-ai/crypto)
+[![Go Reference](https://pkg.go.dev/badge/github.com/uug-ai/crypto.svg)](https://pkg.go.dev/github.com/uug-ai/crypto)
 
 Algorithm-agile encryption and signatures for Kerberos Hub and Kerberos Agent, with hybrid post-quantum algorithms.
 
@@ -39,6 +39,8 @@ Requires Go 1.26 or later, for `crypto/hpke`.
 HPKE suites use the numbers from the [IANA HPKE registry](https://www.iana.org/assignments/hpke/hpke.xhtml), so other HPKE implementations can read them. The hybrid choices follow BSI and ANSSI guidance for the transition period: a hybrid stays secure as long as either of its parts does.
 
 ML-DSA comes from circl until Go's standard library ships it. Behind the `sign.Algorithm` name, that swap won't change keys or signatures.
+
+`ml-dsa-65+ed25519` is this module's own format, not the IETF composite signature format ([draft-ietf-lamps-pq-composite-sigs](https://datatracker.ietf.org/doc/draft-ietf-lamps-pq-composite-sigs/)), so other libraries can't verify it as is. The key is the ML-DSA-65 seed followed by the Ed25519 seed (public key: the two public keys, in that order), and the signature is the ML-DSA-65 signature followed by the Ed25519 one. The ML-DSA-65 part signs the message with the FIPS 204 context `uug-ai/crypto ml-dsa-65+ed25519`; the Ed25519 part signs that same string, a zero byte, then the message. Another implementation, such as a TypeScript port, must build it exactly this way.
 
 ## Usage
 

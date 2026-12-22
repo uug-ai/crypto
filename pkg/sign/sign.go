@@ -23,6 +23,8 @@ const (
 	// MLDSA65Ed25519 signs with both ML-DSA-65 and Ed25519; a signature is
 	// valid only if both parts verify. Use it during the transition, as BSI and
 	// ANSSI recommend: it stays secure as long as either algorithm holds.
+	// The format is this module's own, not the IETF composite signature
+	// format: see the README for how it is built.
 	MLDSA65Ed25519 Algorithm = "ml-dsa-65+ed25519"
 	// RSAPKCS1v15SHA256 is RSASSA-PKCS1-v1_5 with SHA-256, the format Kerberos
 	// Agent and Hub use today. Keep it for verifying existing data; don't

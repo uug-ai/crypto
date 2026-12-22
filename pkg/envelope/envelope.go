@@ -80,6 +80,9 @@ func Seal(o SealOptions, plaintext []byte) (*Envelope, error) {
 	if o.To == nil || o.To.ID == "" {
 		return nil, fmt.Errorf("%w: recipient key without an ID", seal.ErrInvalidKey)
 	}
+	if o.Suites.Write == (seal.Suite{}) {
+		return nil, fmt.Errorf("%w: no write suite set (SealOptions.Suites.Write)", seal.ErrUnsupportedSuite)
+	}
 	e := &Envelope{
 		Version: Version,
 		KEM:     o.Suites.Write.KEM,
