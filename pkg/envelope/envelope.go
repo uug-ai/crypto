@@ -38,18 +38,23 @@ var (
 	ErrWrongKey = errors.New("envelope: sealed to another key")
 	// ErrSignatureRequired means the envelope has no signature, but one is required.
 	ErrSignatureRequired = errors.New("envelope: signature required")
+	// ErrNilEnvelope means Open was given a nil envelope.
+	ErrNilEnvelope = errors.New("envelope: nil envelope")
 )
 
 // Envelope is an encrypted, optionally signed message. Its JSON form is the
 // wire format; byte fields are base64-encoded.
 type Envelope struct {
-	Version    int             `json:"v"`
-	KEM        uint16          `json:"kem"`
-	KDF        uint16          `json:"kdf"`
-	AEAD       uint16          `json:"aead"`
-	KeyID      string          `json:"kid"`
-	Ciphertext []byte          `json:"ct"`
-	Signature  *sign.Signature `json:"sig,omitempty"`
+	Version    int    `json:"v"`
+	KEM        uint16 `json:"kem"`
+	KDF        uint16 `json:"kdf"`
+	AEAD       uint16 `json:"aead"`
+	KeyID      string `json:"kid"`
+	Ciphertext []byte `json:"ct"`
+	// Signature is the sender's signature. It is only verified by Open when
+	// OpenOptions.Signers is set or RequireSignature is true. Otherwise anyone
+	// could have written it: don't use it to identify or log the sender.
+	Signature *sign.Signature `json:"sig,omitempty"`
 }
 
 // Suite returns the envelope's HPKE suite.
@@ -85,9 +90,11 @@ func Seal(o SealOptions, plaintext []byte) (*Envelope, error) {
 	var signerAlg sign.Algorithm
 	var signerID string
 	if o.Signer != nil {
+		// A nil *sign.PrivateKey in the interface has an empty ID, so a
+		// signing key that failed to load fails here instead of panicking.
 		signerAlg, signerID = o.Signer.Algorithm(), o.Signer.KeyID()
 		if signerID == "" {
-			return nil, fmt.Errorf("%w: signer key without an ID", sign.ErrInvalidKey)
+			return nil, fmt.Errorf("%w: nil signer or signer key without an ID", sign.ErrInvalidKey)
 		}
 	}
 	info, err := header(o.Context, e, signerAlg, signerID)
@@ -138,7 +145,15 @@ type OpenOptions struct {
 // that the suite is accepted, that the envelope is for Key, and the signature
 // (required when Signers is set or RequireSignature is true). Only then does
 // it decrypt.
+//
+// With neither Signers nor RequireSignature, Open doesn't check e.Signature:
+// it decrypts as long as the signer named in it matches the one the envelope
+// was sealed with, which anyone can arrange. Don't treat e.Signature as the
+// sender in that mode.
 func Open(e *Envelope, o OpenOptions) ([]byte, error) {
+	if e == nil {
+		return nil, ErrNilEnvelope
+	}
 	if e.Version != Version {
 		return nil, fmt.Errorf("%w: %d", ErrVersion, e.Version)
 	}

@@ -141,6 +141,9 @@ func newKey(kemID uint16, keyID string, make func(hpke.KEM) (hpke.PrivateKey, er
 }
 
 func (k *PrivateKey) parse() (hpke.PrivateKey, error) {
+	if k == nil {
+		return nil, fmt.Errorf("%w: nil key", ErrInvalidKey)
+	}
 	kem, err := hpke.NewKEM(k.KEM)
 	if err != nil {
 		return nil, fmt.Errorf("%w: kem 0x%04x: %v", ErrUnsupportedSuite, k.KEM, err)
@@ -165,6 +168,9 @@ func (k *PrivateKey) Public() (*PublicKey, error) {
 // ciphertext to its context: Open must be given the same info. The result is
 // the encapsulated key followed by the ciphertext.
 func Seal(to *PublicKey, suite Suite, info, plaintext []byte) ([]byte, error) {
+	if to == nil {
+		return nil, fmt.Errorf("%w: nil key", ErrInvalidKey)
+	}
 	if to.KEM != suite.KEM {
 		return nil, fmt.Errorf("%w: key is for kem 0x%04x, suite is %s", ErrInvalidKey, to.KEM, suite)
 	}
@@ -181,6 +187,9 @@ func Seal(to *PublicKey, suite Suite, info, plaintext []byte) ([]byte, error) {
 
 // Open decrypts a ciphertext made by Seal with the same suite and info.
 func Open(key *PrivateKey, suite Suite, info, ciphertext []byte) ([]byte, error) {
+	if key == nil {
+		return nil, fmt.Errorf("%w: nil key", ErrInvalidKey)
+	}
 	if key.KEM != suite.KEM {
 		return nil, fmt.Errorf("%w: key is for kem 0x%04x, suite is %s", ErrInvalidKey, key.KEM, suite)
 	}

@@ -89,8 +89,9 @@ type KeySet struct {
 func NewKeySet(keys ...Verifier) (*KeySet, error) {
 	s := &KeySet{keys: make(map[string]Verifier, len(keys))}
 	for _, k := range keys {
-		if k.KeyID() == "" {
-			return nil, fmt.Errorf("%w: empty key ID", ErrInvalidKey)
+		// A nil key (or a nil *PublicKey, whose KeyID is "") fails here.
+		if k == nil || k.KeyID() == "" {
+			return nil, fmt.Errorf("%w: nil key or empty key ID", ErrInvalidKey)
 		}
 		if _, dup := s.keys[k.KeyID()]; dup {
 			return nil, fmt.Errorf("%w: duplicate key ID %q", ErrInvalidKey, k.KeyID())

@@ -101,6 +101,7 @@ Readers always change before writers. Once a peer is known to support the new al
 ## Security notes
 
 - **Sign what you send.** HPKE encrypts to a public key, so anyone who has the recipient's public key can seal a message to it. Only a signature from a trusted key tells the recipient who sent it. Setting `Signers` makes a signature required; also set `RequireSignature` wherever a sender must be known, so a missing key set fails closed.
+- **Unchecked signatures mean nothing.** If you open without `Signers` or `RequireSignature`, the envelope's `sig` isn't verified and anyone could have written it: don't use it to identify or log the sender.
 - **The signer is bound to the ciphertext.** The signer's algorithm and key ID are part of the HPKE info, so another trusted signer can't strip a signature and sign the same ciphertext as its own: the result no longer decrypts.
 - **Replay.** An envelope is bound to its context, recipient and suite, so it can't be moved into another protocol. Sending the same envelope again in the same context isn't detected here: put a timestamp or nonce in the plaintext and check it.
 - **Order of checks.** `envelope.Open` checks the version, the suite policy, the recipient key and the signature before it decrypts anything.

@@ -71,14 +71,31 @@ func GenerateKey(alg Algorithm, keyID string) (*PrivateKey, error) {
 	return &PrivateKey{Alg: alg, ID: keyID, Key: priv}, nil
 }
 
-// Algorithm returns the key's algorithm.
-func (k *PrivateKey) Algorithm() Algorithm { return k.Alg }
+// errNilKey is returned for a nil key, so a key that failed to load fails
+// closed instead of panicking.
+var errNilKey = fmt.Errorf("%w: nil key", ErrInvalidKey)
 
-// KeyID returns the key's ID.
-func (k *PrivateKey) KeyID() string { return k.ID }
+// Algorithm returns the key's algorithm, or "" for a nil key.
+func (k *PrivateKey) Algorithm() Algorithm {
+	if k == nil {
+		return ""
+	}
+	return k.Alg
+}
+
+// KeyID returns the key's ID, or "" for a nil key.
+func (k *PrivateKey) KeyID() string {
+	if k == nil {
+		return ""
+	}
+	return k.ID
+}
 
 // Public returns the matching verification key.
 func (k *PrivateKey) Public() (*PublicKey, error) {
+	if k == nil {
+		return nil, errNilKey
+	}
 	s, err := lookup(k.Alg)
 	if err != nil {
 		return nil, err
@@ -92,6 +109,9 @@ func (k *PrivateKey) Public() (*PublicKey, error) {
 
 // Sign signs the message.
 func (k *PrivateKey) Sign(message []byte) (Signature, error) {
+	if k == nil {
+		return Signature{}, errNilKey
+	}
 	s, err := lookup(k.Alg)
 	if err != nil {
 		return Signature{}, err
@@ -103,15 +123,28 @@ func (k *PrivateKey) Sign(message []byte) (Signature, error) {
 	return Signature{Alg: k.Alg, KeyID: k.ID, Value: v}, nil
 }
 
-// Algorithm returns the key's algorithm.
-func (k *PublicKey) Algorithm() Algorithm { return k.Alg }
+// Algorithm returns the key's algorithm, or "" for a nil key.
+func (k *PublicKey) Algorithm() Algorithm {
+	if k == nil {
+		return ""
+	}
+	return k.Alg
+}
 
-// KeyID returns the key's ID.
-func (k *PublicKey) KeyID() string { return k.ID }
+// KeyID returns the key's ID, or "" for a nil key.
+func (k *PublicKey) KeyID() string {
+	if k == nil {
+		return ""
+	}
+	return k.ID
+}
 
 // Verify checks that the signature was made by this key. On its own it
 // applies no policy: use KeySet.Verify to also check the algorithm is accepted.
 func (k *PublicKey) Verify(message []byte, sig Signature) error {
+	if k == nil {
+		return errNilKey
+	}
 	if sig.Alg != k.Alg || sig.KeyID != k.ID {
 		return fmt.Errorf("%w: signature is %s/%q, key is %s/%q", ErrInvalidSignature, sig.Alg, sig.KeyID, k.Alg, k.ID)
 	}

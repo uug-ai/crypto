@@ -267,3 +267,38 @@ func TestStoredVector(t *testing.T) {
 		t.Fatalf("got %q", pt)
 	}
 }
+
+// A key that failed to load (nil) must fail with an error, not panic.
+func TestNilKeysFailClosed(t *testing.T) {
+	f := newFixture(t)
+	var nilSigner *sign.PrivateKey
+	if _, err := Seal(SealOptions{Context: context, To: f.agentPub, Suites: f.suites, Signer: nilSigner}, plaintext); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("nil signer = %v, want sign.ErrInvalidKey", err)
+	}
+	if _, err := Open(nil, f.openOptions()); !errors.Is(err, ErrNilEnvelope) {
+		t.Fatalf("nil envelope = %v, want ErrNilEnvelope", err)
+	}
+	var nilPub *sign.PublicKey
+	if _, err := sign.NewKeySet(nilPub); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("NewKeySet(nil *PublicKey) = %v, want sign.ErrInvalidKey", err)
+	}
+	if _, err := sign.NewKeySet(nil); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("NewKeySet(nil) = %v, want sign.ErrInvalidKey", err)
+	}
+	if _, err := nilSigner.Sign(plaintext); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("nil Sign = %v, want sign.ErrInvalidKey", err)
+	}
+	if err := nilPub.Verify(plaintext, sign.Signature{}); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("nil Verify = %v, want sign.ErrInvalidKey", err)
+	}
+	if _, err := seal.Seal(nil, seal.XWing, nil, plaintext); !errors.Is(err, seal.ErrInvalidKey) {
+		t.Fatalf("seal.Seal(nil) = %v, want seal.ErrInvalidKey", err)
+	}
+	if _, err := seal.Open(nil, seal.XWing, nil, nil); !errors.Is(err, seal.ErrInvalidKey) {
+		t.Fatalf("seal.Open(nil) = %v, want seal.ErrInvalidKey", err)
+	}
+	var nilSealKey *seal.PrivateKey
+	if _, err := nilSealKey.Public(); !errors.Is(err, seal.ErrInvalidKey) {
+		t.Fatalf("nil seal key Public = %v, want seal.ErrInvalidKey", err)
+	}
+}
