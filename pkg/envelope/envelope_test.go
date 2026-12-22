@@ -302,3 +302,16 @@ func TestNilKeysFailClosed(t *testing.T) {
 		t.Fatalf("nil seal key Public = %v, want seal.ErrInvalidKey", err)
 	}
 }
+
+// mislabelledSigner reports one key ID but signs with a key that has another.
+type mislabelledSigner struct{ *sign.PrivateKey }
+
+func (mislabelledSigner) KeyID() string { return "reported-id" }
+
+func TestSealRejectsMislabelledSignature(t *testing.T) {
+	f := newFixture(t)
+	_, err := Seal(SealOptions{Context: context, To: f.agentPub, Suites: f.suites, Signer: mislabelledSigner{f.hub}}, plaintext)
+	if !errors.Is(err, sign.ErrInvalidSignature) {
+		t.Fatalf("mislabelled signer = %v, want sign.ErrInvalidSignature", err)
+	}
+}

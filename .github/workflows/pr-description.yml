@@ -4,6 +4,11 @@ on: pull_request
 
 jobs:
   openai-pr-description:
+    # New repositories give workflows a read-only token by default; the
+    # reusable workflow needs to write the pull request description.
+    permissions:
+      contents: read
+      pull-requests: write
     uses: uug-ai/workflows/.github/workflows/pr-description.yml@main
     with:
       pr_number: ${{ github.event.number }}

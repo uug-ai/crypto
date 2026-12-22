@@ -28,8 +28,13 @@ import (
 // saltHeader starts every CryptoJS / OpenSSL salted ciphertext.
 const saltHeader = "Salted__"
 
-// ErrCiphertext means a legacy ciphertext is malformed or doesn't decrypt.
-var ErrCiphertext = errors.New("legacy: invalid ciphertext")
+var (
+	// ErrCiphertext means a legacy ciphertext is malformed or doesn't decrypt.
+	ErrCiphertext = errors.New("legacy: invalid ciphertext")
+	// ErrNilKey means a nil RSA key was passed, for example one that failed
+	// to parse.
+	ErrNilKey = errors.New("legacy: nil key")
+)
 
 // EncryptCryptoJS encrypts with a passphrase in the format of CryptoJS
 // AES.encrypt(message, passphrase) and `openssl enc -aes-256-cbc -md md5`:
@@ -121,6 +126,9 @@ func pkcs7Unpad(b []byte, size int) ([]byte, error) {
 //
 // Deprecated: for agents that don't support package envelope yet.
 func WrapKeyRSA(pub *rsa.PublicKey, key []byte) ([]byte, error) {
+	if pub == nil {
+		return nil, ErrNilKey
+	}
 	return rsa.EncryptPKCS1v15(rand.Reader, pub, key) //nolint:staticcheck // legacy format
 }
 
@@ -130,12 +138,20 @@ func WrapKeyRSA(pub *rsa.PublicKey, key []byte) ([]byte, error) {
 //
 // It doesn't return the unwrapped key, and valid and invalid padding take the
 // same time (rsa.DecryptPKCS1v15SessionKey), so it can't be used as a
-// Bleichenbacher padding oracle. expected must be at least 16 bytes, so the
-// random stand-in for an invalid wrap can't be guessed.
+// Bleichenbacher padding oracle: the caller learns only whether the wrapped
+// key equals expected.
+//
+// Any non-empty expected key works, because agents accept symmetric keys of
+// any length. For an invalid wrap, a random stand-in is compared instead;
+// it matches expected by chance with probability 256^-len(expected), which
+// is negligible from about 4 bytes. Short keys are weak in other ways too
+// (they can be guessed), so configure long ones.
+//
+// It returns false for a nil private key.
 //
 // Deprecated: for agents that don't support package envelope yet.
 func CheckWrappedKeyRSA(priv *rsa.PrivateKey, wrapped, expected []byte) bool {
-	if len(expected) < 16 {
+	if priv == nil || len(expected) == 0 {
 		return false
 	}
 	// On invalid padding the key keeps its random value, which won't match.

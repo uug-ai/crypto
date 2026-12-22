@@ -115,6 +115,11 @@ func Seal(o SealOptions, plaintext []byte) (*Envelope, error) {
 		if err != nil {
 			return nil, err
 		}
+		// The ciphertext is bound to the signer the Signer reported. A
+		// signature tagged otherwise would make an envelope no one can open.
+		if sig.Alg != signerAlg || sig.KeyID != signerID {
+			return nil, fmt.Errorf("%w: signer reported %s/%q but signed as %s/%q", sign.ErrInvalidSignature, signerAlg, signerID, sig.Alg, sig.KeyID)
+		}
 		e.Signature = &sig
 	}
 	return e, nil

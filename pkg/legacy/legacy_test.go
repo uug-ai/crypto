@@ -115,8 +115,14 @@ func TestRSAKeyWrap(t *testing.T) {
 	if CheckWrappedKeyRSA(priv, wrapped, key[:31]) {
 		t.Fatal("accepted an expected key of another length")
 	}
-	if CheckWrappedKeyRSA(priv, wrapped, key[:8]) {
-		t.Fatal("accepted an expected key shorter than 16 bytes")
+	if CheckWrappedKeyRSA(priv, wrapped, nil) {
+		t.Fatal("accepted an empty expected key")
+	}
+	if CheckWrappedKeyRSA(nil, wrapped, key) {
+		t.Fatal("accepted with a nil private key")
+	}
+	if _, err := WrapKeyRSA(nil, key); !errors.Is(err, ErrNilKey) {
+		t.Fatalf("WrapKeyRSA(nil) = %v, want ErrNilKey", err)
 	}
 	if CheckWrappedKeyRSA(priv, wrapped[1:], key) {
 		t.Fatal("accepted a wrap of the wrong length")
@@ -125,6 +131,28 @@ func TestRSAKeyWrap(t *testing.T) {
 	tampered[0] ^= 1
 	if CheckWrappedKeyRSA(priv, tampered, key) {
 		t.Fatal("accepted a tampered wrap")
+	}
+}
+
+// Agents accept symmetric keys of any length (free text in their settings),
+// so short keys must check out too.
+func TestRSAKeyWrapShortKey(t *testing.T) {
+	k, err := x509.ParsePKCS8PrivateKey(b64(t, load(t).RSA.Private))
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := k.(*rsa.PrivateKey)
+	for _, key := range []string{"x", "mysecret"} {
+		wrapped, err := WrapKeyRSA(&priv.PublicKey, []byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !CheckWrappedKeyRSA(priv, wrapped, []byte(key)) {
+			t.Fatalf("%q: a valid wrap of a short key doesn't check out", key)
+		}
+		if CheckWrappedKeyRSA(priv, wrapped, []byte(key+"!")) {
+			t.Fatalf("%q: accepted a longer expected key", key)
+		}
 	}
 }
 
