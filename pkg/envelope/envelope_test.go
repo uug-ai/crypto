@@ -108,20 +108,31 @@ func TestOpenRejects(t *testing.T) {
 		{"empty context", func(e *Envelope, o *OpenOptions) { o.Context = "" }, ErrContext},
 		{"future version", func(e *Envelope, o *OpenOptions) { e.Version = 2 }, ErrVersion},
 		{"other recipient", func(e *Envelope, o *OpenOptions) { e.KeyID = "agent-2/2027-01" }, ErrWrongKey},
-		{"no key", func(e *Envelope, o *OpenOptions) { o.Key = nil }, ErrWrongKey},
+		{"no key", func(e *Envelope, o *OpenOptions) { o.Key = nil }, seal.ErrInvalidKey},
 		{"tampered ciphertext", func(e *Envelope, o *OpenOptions) { e.Ciphertext[len(e.Ciphertext)-1] ^= 1 }, sign.ErrInvalidSignature},
 		{"signature stripped", func(e *Envelope, o *OpenOptions) { e.Signature = nil }, ErrSignatureRequired},
-		{"untrusted signer", func(e *Envelope, o *OpenOptions) {
-			msg, _ := signedBytes(mustHeader(t, e), e, other.Alg, other.ID)
-			sig, _ := other.Sign(msg)
-			e.Signature = &sig
-		}, sign.ErrUnknownKey},
+		{"signature stripped, Signers set but not required", func(e *Envelope, o *OpenOptions) {
+			e.Signature = nil
+			o.RequireSignature = false
+		}, ErrSignatureRequired},
+		{"signature required but no Signers", func(e *Envelope, o *OpenOptions) { o.Signers = nil }, sign.ErrUnknownKey},
+		{"untrusted signer", func(e *Envelope, o *OpenOptions) { resign(t, e, other) }, sign.ErrUnknownKey},
 		{"signature algorithm not accepted", func(e *Envelope, o *OpenOptions) {
-			msg, _ := signedBytes(mustHeader(t, e), e, ed.Alg, ed.ID)
-			sig, _ := ed.Sign(msg)
-			e.Signature = &sig
+			resign(t, e, ed)
 			o.Signers = withEd
 		}, sign.ErrNotAccepted},
+		{"re-signed by another trusted signer", func(e *Envelope, o *OpenOptions) {
+			// The other signer is trusted and its algorithm accepted, so the
+			// signature verifies; the ciphertext was bound to the original
+			// signer, so it no longer decrypts.
+			resign(t, e, ed)
+			o.Signers = withEd
+			o.Signatures.Accept = append(o.Signatures.Accept, sign.Ed25519)
+		}, seal.ErrDecrypt},
+		{"recipient key without an ID", func(e *Envelope, o *OpenOptions) {
+			e.KeyID = ""
+			o.Key = &seal.PrivateKey{KEM: f.agent.KEM, Key: f.agent.Key}
+		}, seal.ErrInvalidKey},
 		{"suite not accepted (downgrade)", func(e *Envelope, o *OpenOptions) {
 			d, err := Seal(SealOptions{Context: context, To: mlkemPub, Suites: seal.Policy{Write: mlkemOnly}, Signer: f.hub}, plaintext)
 			if err != nil {
@@ -146,13 +157,38 @@ func TestOpenRejects(t *testing.T) {
 	}
 }
 
-func mustHeader(t *testing.T, e *Envelope) []byte {
+// resign replaces the envelope's signature with one by k over the same
+// ciphertext, as a signer that captured the envelope would.
+func resign(t *testing.T, e *Envelope, k *sign.PrivateKey) {
 	t.Helper()
-	h, err := header(context, e)
+	h, err := header(context, e, k.Alg, k.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h
+	msg, err := signedBytes(h, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := k.Sign(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Signature = &sig
+}
+
+func TestSealRejectsKeysWithoutID(t *testing.T) {
+	f := newFixture(t)
+	noID := &seal.PublicKey{KEM: f.agentPub.KEM, Key: f.agentPub.Key}
+	if _, err := Seal(SealOptions{Context: context, To: noID, Suites: f.suites}, plaintext); !errors.Is(err, seal.ErrInvalidKey) {
+		t.Fatalf("recipient without ID = %v, want seal.ErrInvalidKey", err)
+	}
+	if _, err := Seal(SealOptions{Context: context, Suites: f.suites}, plaintext); !errors.Is(err, seal.ErrInvalidKey) {
+		t.Fatalf("no recipient = %v, want seal.ErrInvalidKey", err)
+	}
+	signer := &sign.PrivateKey{Alg: f.hub.Alg, Key: f.hub.Key}
+	if _, err := Seal(SealOptions{Context: context, To: f.agentPub, Suites: f.suites, Signer: signer}, plaintext); !errors.Is(err, sign.ErrInvalidKey) {
+		t.Fatalf("signer without ID = %v, want sign.ErrInvalidKey", err)
+	}
 }
 
 // Without signature checks, the context and header still bind the ciphertext.

@@ -21,6 +21,7 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/subtle"
 	"errors"
 )
 
@@ -54,6 +55,11 @@ func EncryptCryptoJS(plaintext []byte, passphrase string) ([]byte, error) {
 }
 
 // DecryptCryptoJS decrypts the format written by EncryptCryptoJS.
+//
+// The format has no integrity check, so a decryption error is a padding
+// oracle: never let whoever sent the ciphertext see that decryption failed,
+// through a reply, an error message, a log they can read, or a timing
+// difference. The padding check itself runs in constant time.
 //
 // Deprecated: for agents that don't support package envelope yet.
 func DecryptCryptoJS(ciphertext []byte, passphrase string) ([]byte, error) {
@@ -90,18 +96,22 @@ func pkcs7Pad(b []byte, size int) []byte {
 	return append(append([]byte(nil), b...), bytes.Repeat([]byte{byte(n)}, n)...)
 }
 
+// pkcs7Unpad checks and removes PKCS #7 padding. It reads the same bytes and
+// does the same work whatever the padding is, so its timing doesn't reveal
+// where the padding is wrong.
 func pkcs7Unpad(b []byte, size int) ([]byte, error) {
-	if len(b) == 0 || len(b)%size != 0 {
+	if len(b) < size || len(b)%size != 0 {
 		return nil, ErrCiphertext
 	}
 	n := int(b[len(b)-1])
-	if n == 0 || n > size {
-		return nil, ErrCiphertext
+	good := subtle.ConstantTimeLessOrEq(1, n) & subtle.ConstantTimeLessOrEq(n, size)
+	for i := 1; i <= size; i++ {
+		inPadding := subtle.ConstantTimeLessOrEq(i, n)
+		matches := subtle.ConstantTimeByteEq(b[len(b)-i], byte(n))
+		good &= subtle.ConstantTimeSelect(inPadding, matches, 1)
 	}
-	for _, p := range b[len(b)-n:] {
-		if int(p) != n {
-			return nil, ErrCiphertext
-		}
+	if good != 1 {
+		return nil, ErrCiphertext
 	}
 	return b[:len(b)-n], nil
 }
@@ -114,14 +124,29 @@ func WrapKeyRSA(pub *rsa.PublicKey, key []byte) ([]byte, error) {
 	return rsa.EncryptPKCS1v15(rand.Reader, pub, key) //nolint:staticcheck // legacy format
 }
 
-// UnwrapKeyRSA decrypts a key wrapped by WrapKeyRSA. Don't reveal why it
-// failed to whoever sent the message.
+// CheckWrappedKeyRSA reports whether wrapped is the expected key wrapped by
+// WrapKeyRSA. This is how agents use the wrapped key today: they already hold
+// the symmetric key and only check that the message carries the same one.
+//
+// It doesn't return the unwrapped key, and valid and invalid padding take the
+// same time (rsa.DecryptPKCS1v15SessionKey), so it can't be used as a
+// Bleichenbacher padding oracle. expected must be at least 16 bytes, so the
+// random stand-in for an invalid wrap can't be guessed.
 //
 // Deprecated: for agents that don't support package envelope yet.
-func UnwrapKeyRSA(priv *rsa.PrivateKey, wrapped []byte) ([]byte, error) {
-	out, err := rsa.DecryptPKCS1v15(nil, priv, wrapped) //nolint:staticcheck // legacy format
-	if err != nil {
-		return nil, ErrCiphertext
+func CheckWrappedKeyRSA(priv *rsa.PrivateKey, wrapped, expected []byte) bool {
+	if len(expected) < 16 {
+		return false
 	}
-	return out, nil
+	// On invalid padding the key keeps its random value, which won't match.
+	key := make([]byte, len(expected))
+	if _, err := rand.Read(key); err != nil {
+		return false
+	}
+	// An error here only means the ciphertext has the wrong length for the
+	// key, which is public anyway.
+	if err := rsa.DecryptPKCS1v15SessionKey(nil, priv, wrapped, key); err != nil { //nolint:staticcheck // legacy format
+		return false
+	}
+	return subtle.ConstantTimeCompare(key, expected) == 1
 }

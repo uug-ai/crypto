@@ -101,20 +101,61 @@ func TestRSAKeyWrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	priv := k.(*rsa.PrivateKey)
-	key := []byte("workspace symmetric key")
+	key := []byte("a 32-byte workspace symmetric k.")
 	wrapped, err := WrapKeyRSA(&priv.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := UnwrapKeyRSA(priv, wrapped)
-	if err != nil {
-		t.Fatal(err)
+	if !CheckWrappedKeyRSA(priv, wrapped, key) {
+		t.Fatal("the wrapped key doesn't check out")
 	}
-	if !bytes.Equal(got, key) {
-		t.Fatal("unwrapped a different key")
+	if CheckWrappedKeyRSA(priv, wrapped, []byte("a different 32-byte symmetric k.")) {
+		t.Fatal("accepted a different expected key")
 	}
-	wrapped[0] ^= 1
-	if _, err := UnwrapKeyRSA(priv, wrapped); !errors.Is(err, ErrCiphertext) {
-		t.Fatalf("tampered wrap = %v, want ErrCiphertext", err)
+	if CheckWrappedKeyRSA(priv, wrapped, key[:31]) {
+		t.Fatal("accepted an expected key of another length")
+	}
+	if CheckWrappedKeyRSA(priv, wrapped, key[:8]) {
+		t.Fatal("accepted an expected key shorter than 16 bytes")
+	}
+	if CheckWrappedKeyRSA(priv, wrapped[1:], key) {
+		t.Fatal("accepted a wrap of the wrong length")
+	}
+	tampered := append([]byte(nil), wrapped...)
+	tampered[0] ^= 1
+	if CheckWrappedKeyRSA(priv, tampered, key) {
+		t.Fatal("accepted a tampered wrap")
+	}
+}
+
+func TestPKCS7Unpad(t *testing.T) {
+	block := func(tail ...byte) []byte {
+		return append(bytes.Repeat([]byte{'x'}, 16-len(tail)), tail...)
+	}
+	valid := map[string]struct {
+		in   []byte
+		want int
+	}{
+		"one byte":   {block(1), 15},
+		"four bytes": {block(4, 4, 4, 4), 12},
+		"full block": {bytes.Repeat([]byte{16}, 16), 0},
+	}
+	for name, v := range valid {
+		out, err := pkcs7Unpad(v.in, 16)
+		if err != nil || len(out) != v.want {
+			t.Fatalf("%s: got %d bytes, %v; want %d", name, len(out), err, v.want)
+		}
+	}
+	invalid := map[string][]byte{
+		"zero":              block(0),
+		"longer than block": block(17),
+		"wrong inner byte":  block(3, 4, 4, 4),
+		"empty":             nil,
+		"not a block":       bytes.Repeat([]byte{1}, 15),
+	}
+	for name, in := range invalid {
+		if _, err := pkcs7Unpad(in, 16); !errors.Is(err, ErrCiphertext) {
+			t.Fatalf("%s: %v, want ErrCiphertext", name, err)
+		}
 	}
 }
