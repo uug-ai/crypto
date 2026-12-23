@@ -1,0 +1,23 @@
+name: Test Coverage
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  release:
+    types: [created]
+  push:
+    branches:
+      - main
+
+jobs:
+  test-coverage:
+    uses: uug-ai/workflows/.github/workflows/test-coverage.yaml@main
+    with:
+      organization: uug-ai
+      project: ${{ github.event.repository.name }}
+      go_version: "1.26"
+      go_dir: "."
+      go_sum_path: "go.sum"
+      go_test_race: true
+      use_private_module_auth: false
+      coverage_artifact_name: coverage-report
+    secrets: inherit
